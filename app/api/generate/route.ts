@@ -13,22 +13,31 @@ export async function POST(request: Request) {
 
   let body: RequestBody;
   try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid request body." }, { status: 400 }); }
-  const prompt = body.prompt?.trim();
+  const prompt = body.prompt?.trim().replace(/\s+/g, " ");
   const quality = body.quality && qualities.has(body.quality) ? body.quality : "medium";
   if (!prompt || prompt.length > 240) return NextResponse.json({ error: "Enter a design prompt of up to 240 characters." }, { status: 400 });
 
   const isHex = (value?: string): value is string => Boolean(value && /^#[0-9a-f]{6}$/i.test(value));
   const palette = isHex(body.palette?.background) && isHex(body.palette?.accent)
-    ? `Use ${body.palette.background} as the dominant background and ${body.palette.accent} as the main accent colour.`
+    ? `Dominant background colour ${body.palette.background}, main accent colour ${body.palette.accent}; keep the palette cohesive and derived from these two tones.`
     : "";
-  const artPrompt = `Create premium abstract background artwork for a landscape business card. ${prompt}. ${palette} No words, letters, numbers, logos, signatures, watermarks, mockup, card edges, hands, or objects. Keep the left third calm and dark for readable white typography. Sophisticated brand identity, precise, minimal, print-ready, full bleed.`;
+  const artPrompt = [
+    "Create premium abstract full-bleed background artwork for a landscape business card, designed by a senior brand identity studio.",
+    prompt.endsWith(".") ? prompt : `${prompt}.`,
+    palette,
+    "Composition: rule-of-thirds, with visual interest, texture, and light concentrated in the right two-thirds of the frame.",
+    "Keep the entire left third of the frame calm, dark, and low-contrast with smooth uninterrupted gradients, so white typography placed there stays crisp and legible.",
+    "Style: sophisticated, minimal, refined, elegant lighting, subtle depth, soft gradients, precise linework, cohesive brand identity.",
+    "Finish: print-ready, 300 DPI quality, smooth gradients with no banding or noise, natural colour balance, no oversaturation.",
+    "Strictly exclude: any text, words, letters, numbers, typography, logos, monograms, signatures, watermarks, borders, frames, vignettes, UI elements, mockup props, card edges, hands, people, or unrelated objects. Background artwork only, edge-to-edge, no negative space padding.",
+  ].filter(Boolean).join(" ");
 
   try {
     const reference = body.referenceImage?.match(/^data:(image\/(?:png|jpeg|webp));base64,(.+)$/);
     let response: Response;
     if (reference && body.referenceImage!.length < 5_000_000) {
       const form = new FormData();
-      form.append("model", "gpt-image-2"); form.append("prompt", `${artPrompt} Use the attached card only as visual inspiration; create original artwork.`);
+      form.append("model", "gpt-image-2"); form.append("prompt", `${artPrompt} Use the attached reference only as loose visual inspiration for mood, palette, and texture — do not reproduce its layout, text, or logo; create wholly original artwork.`);
       form.append("size", "1536x1024"); form.append("quality", quality); form.append("output_format", "png");
       form.append("image", new Blob([Buffer.from(reference[2], "base64")], { type: reference[1] }), "reference.png");
       response = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: form });
